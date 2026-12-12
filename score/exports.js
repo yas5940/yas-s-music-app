@@ -13,7 +13,7 @@ function midi(){
    if(nextTempo!==tempo){tempo=nextTempo;const micro=Math.round(60000000/tempo);push(ticks,0,[0xff,0x51,0x03,(micro>>16)&255,(micro>>8)&255,micro&255])}
    const duration=Math.round(e.d*480);
    if(e.type==='note'&&Number.isInteger(e.m)){
-     push(ticks,2,[0x90,e.m,95]);push(ticks+Math.max(1,duration-1),1,[0x80,e.m,0]);
+     push(ticks,2,[0x90,e.m,Math.max(1,Math.min(127,Math.round(127*(e._level??.75))))]);push(ticks+Math.max(1,duration-1),1,[0x80,e.m,0]);
    }
    ticks+=duration;
  }
@@ -56,8 +56,8 @@ async function wav(){
    const osc=ctx.createOscillator(),gain=ctx.createGain();osc.frequency.value=440*Math.pow(2,(e.m-69)/12);
    osc.setPeriodicWave(wave);
    const attack=Math.min(.04,d*.25),end=start+Math.max(.03,d*.92);
-   gain.gain.setValueAtTime(0,start);gain.gain.linearRampToValueAtTime(level,start+attack);
-   gain.gain.setValueAtTime(level,Math.max(start+attack,end-.07));gain.gain.linearRampToValueAtTime(0,end);
+   gain.gain.setValueAtTime(0,start);gain.gain.linearRampToValueAtTime(level*(e._level??.75),start+attack);
+   gain.gain.linearRampToValueAtTime(level*(e._endLevel??e._level??.75),Math.max(start+attack,end-.07));gain.gain.linearRampToValueAtTime(0,end);
    osc.connect(gain);gain.connect(compressor);osc.start(start);osc.stop(end+.005);
  }
  $('status').textContent='WAVを書き出し中…（数秒かかることがあります）';
