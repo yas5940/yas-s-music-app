@@ -220,7 +220,7 @@ function stop(){silence();setScorePlaying(false);playingIndex=-1;clearPlayingNot
 function add(e){stop();snap();const at=insertion==='before'&&selected>=0?selected:insertion==='after'&&selected>=0?selected+1:seq.length;seq.splice(at,0,e);selected=at;render()}
 function addNote(m){add({type:m===null?'rest':'note',m,d:dur(),tie:false,triplet:$('triplet').checked,count:1,beam:'auto',dynamic:''})}
 function addSpecial(type){if(type==='multi')add({type,m:null,d:beats()*Number($('multiCount').value),count:Number($('multiCount').value),tie:false});else add({type,m:null,d:beats(),count:1,tie:false})}
-function pickUI(){ $('pickedName').textContent='選択中：'+label(picked)+'（実音）';$('picker').querySelectorAll('[data-midi]').forEach(x=>x.classList.toggle('chosen',Number(x.dataset.midi)===picked)) }
+function pickUI(){ $('pickedName').textContent='選択中：'+writtenLabel(picked)+'（実音 '+label(picked)+'）';$('picker').querySelectorAll('[data-midi]').forEach(x=>x.classList.toggle('chosen',Number(x.dataset.midi)===picked)) }
 function picker(){let s='<svg viewBox="0 0 380 400" xmlns="http://www.w3.org/2000/svg"><rect width="380" height="400" fill="white"/>';for(let i=0;i<15;i++){const step=i-5+octaveShift*7,absolute=(treble()?30:14)+step,oct=Math.floor(absolute/7),letter=((absolute%7)+7)%7,m=pitch(letter,oct,Number($('acc').value)),y=380-i*25;if(m<12||m>108)continue;s+=`<g data-midi="${m}" tabindex="0" role="button" aria-label="${names[letter]}${oct}"><rect x="12" y="${y-12}" width="356" height="24" rx="6" fill="${i%2?'#eff6fa':'#fff'}"/><ellipse cx="65" cy="${y}" rx="10" ry="7" fill="#176a88"/><text x="102" y="${y+5}" font-size="17" fill="#244455">${names[letter]}${oct}${Number($('acc').value)===-1?'♭':Number($('acc').value)===1?'♯':Number($('acc').value)===99?'♮':keyAcc(letter)===-1?'♭':keyAcc(letter)===1?'♯':''}</text></g>`}s+='</svg>';$('picker').innerHTML=s;$('picker').querySelectorAll('[data-midi]').forEach(e=>{let fn=()=>{picked=Number(e.dataset.midi);pickUI()};e.onclick=fn;e.onkeydown=ev=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();fn()}}});$('octLabel').textContent=(octaveShift>0?'+':'')+octaveShift+'オクターブ';pickUI()}
 // v3.3: click-to-enter bass-clef staff and chromatic piano.
 let directMode='staff';
@@ -264,7 +264,7 @@ function staffDirect(){
   const W=680,H=214,baseY=151;
   let out=`<svg viewBox="0 0 ${W} ${H}" role="group" aria-label="タップで音符を入力する五線譜"><rect width="${W}" height="${H}" fill="#fff"/>`;
   for(const y of [103,115,127,139,151])out+=`<line x1="48" y1="${y}" x2="${W-18}" y2="${y}" stroke="#506b7b" stroke-width="1.4" pointer-events="none"/>`;
-  out+=`<text x="9" y="${treble()?160:150}" font-size="${treble()?76:59}" fill="#183145" pointer-events="none">${treble()?"𝄞":"𝄢"}</text><text x="57" y="41" font-size="14" fill="#476274" pointer-events="none">タップして音符を追加（実音）</text>`;
+  out+=`<text x="9" y="${treble()?160:150}" font-size="${treble()?76:59}" fill="#183145" pointer-events="none">${treble()?"𝄞":"𝄢"}</text><text x="57" y="41" font-size="14" fill="#476274" pointer-events="none">タップして音符を追加（記譜音）</text>`;
   for(let st=-5;st<=14;st++){
     const abs=(treble()?30:18)+st,oct=Math.floor(abs/7),letter=((abs%7)+7)%7,y=baseY-st*6;
     if(y<103||y>151)out+=`<line x1="300" x2="398" y1="${y}" y2="${y}" stroke="#9db0ba" stroke-dasharray="3 3" pointer-events="none"/>`;
@@ -281,23 +281,38 @@ function staffDirect(){
     const m=pitch(letter,oct,Number($('acc').value));return m>=12&&m<=108?m:null;
   });
 }
+// Keyboard keys represent written pitches; MIDI events always store concert pitches.
+function keyboardRange(){
+  const t=transpose(), min=Math.ceil((12-t)/12)*12, max=Math.floor((108-t-36)/12)*12;
+  const low=Math.max(min,Math.min(max,(treble()?60:36)+12*octaveShift));
+  return {low,high:low+36};
+}
+function keyboardHelp(){const {low,high}=keyboardRange();return '鍵盤：'+label(low)+'〜'+label(high)+'（記譜音。移調設定に応じて実音で再生）';}
+function resetEntryPitch(){
+  octaveShift=0;
+  picked=(treble()?60:36)+transpose();
+  const oct=$('oct');oct.innerHTML='';
+  for(let n=0;n<=7;n++){const opt=document.createElement('option');opt.value=n;opt.textContent=n+'（C'+n+'〜B'+n+'）';oct.appendChild(opt)}
+  oct.value=treble()?'4':'2';
+}
 function pianoDirect(){
-  const low=24,high=60,whiteW=31,H=148,whites=[];
+  const {low,high}=keyboardRange(),whiteW=31,H=148,whites=[];
   for(let m=low;m<=high;m++)if(![1,3,6,8,10].includes(m%12))whites.push(m);
   const W=whites.length*whiteW;
   let out=`<svg viewBox="0 0 ${W} ${H}" role="group" aria-label="タップで音符を入力するピアノ鍵盤"><rect width="${W}" height="${H}" fill="#f2f6f8" pointer-events="none"/>`;
-  whites.forEach((m,i)=>{const x=i*whiteW;out+=`<rect data-key="${m}" role="button" aria-label="${label(m)} を追加" x="${x+1}" y="1" width="${whiteW-2}" height="${H-3}" rx="3" fill="#fff" stroke="#849ca9"/><text x="${x+whiteW/2}" y="${H-12}" text-anchor="middle" font-size="10" fill="#2a5063" pointer-events="none">${pcn[m%12]}</text>`});
-  whites.forEach((m,i)=>{const n=m+1;if(n<=high&&[1,3,6,8,10].includes(n%12)){const x=(i+1)*whiteW-11;out+=`<rect data-key="${n}" role="button" aria-label="${label(n)} を追加" x="${x}" y="1" width="22" height="88" rx="3" fill="#263c4c" stroke="#172a36"/><text x="${x+11}" y="76" text-anchor="middle" font-size="9" fill="white" pointer-events="none">${pcn[n%12]}</text>`}});
+  whites.forEach((m,i)=>{const x=i*whiteW;out+=`<rect data-key="${m+transpose()}" role="button" aria-label="${label(m)} を追加" x="${x+1}" y="1" width="${whiteW-2}" height="${H-3}" rx="3" fill="#fff" stroke="#849ca9"/><text x="${x+whiteW/2}" y="${H-12}" text-anchor="middle" font-size="10" fill="#2a5063" pointer-events="none">${m%12===0?label(m):pcn[m%12]}</text>`});
+  whites.forEach((m,i)=>{const n=m+1;if(n<=high&&[1,3,6,8,10].includes(n%12)){const x=(i+1)*whiteW-11;out+=`<rect data-key="${n+transpose()}" role="button" aria-label="${label(n)} を追加" x="${x}" y="1" width="22" height="88" rx="3" fill="#263c4c" stroke="#172a36"/><text x="${x+11}" y="76" text-anchor="middle" font-size="9" fill="white" pointer-events="none">${pcn[n%12]}</text>`}});
   out+='</svg>';$('directPiano').innerHTML=out;
   const svg=$('directPiano').querySelector('svg');
   bindDirectInput(svg,ev=>{
     const el=ev.target.closest&&ev.target.closest('[data-key]');
     return el?Number(el.dataset.key):null;
   });
+  if(directMode==='piano')$('clickHelp').textContent=keyboardHelp();
 }
-function clickInsert(m){picked=m;addNote(m);pickUI();if($('clickPreview').checked)audition(m);$('clickHelp').textContent='追加：'+label(m)+' / '+round(dur())+'拍（挿入位置は③で指定できます）'}
+function clickInsert(m){picked=m;addNote(m);pickUI();if($('clickPreview').checked)audition(m);$('clickHelp').textContent='追加：'+writtenLabel(m)+'（実音 '+label(m)+'） / '+round(dur())+'拍（挿入位置は③で指定できます）'}
 function directRefresh(){staffDirect();pianoDirect()}
-function directSet(mode){directMode=mode;$('directStaff').classList.toggle('hidden',mode!=='staff');$('directPiano').classList.toggle('hidden',mode!=='piano');$('entryStaff').classList.toggle('active',mode==='staff');$('entryPiano').classList.toggle('active',mode==='piano');$('clickHelp').textContent=mode==='staff'?'五線譜の線・間をクリックして音符を追加します。':'鍵盤をクリックして音符を追加します（C1〜C4）。'}
+function directSet(mode){directMode=mode;$('directStaff').classList.toggle('hidden',mode!=='staff');$('directPiano').classList.toggle('hidden',mode!=='piano');$('entryStaff').classList.toggle('active',mode==='staff');$('entryPiano').classList.toggle('active',mode==='piano');$('clickHelp').textContent=mode==='staff'?'五線譜の線・間をクリックして音符を追加します。':keyboardHelp()}
 function shiftPitch(delta){let w=written(picked),oct=Math.floor(w/12)-1,pc=((w%12)+12)%12,ix=[0,0,1,2,2,3,3,4,5,5,6,6][pc],diat=oct*7+ix+delta,o=Math.floor(diat/7),i=((diat%7)+7)%7;picked=Math.max(12,Math.min(108,pitch(i,o,Number($('acc').value))));pickUI()}
 function noteY(m){m=written(m);const o=Math.floor(m/12)-1,pc=((m%12)+12)%12,i=[0,0,1,2,2,3,3,4,5,5,6,6][pc];return (treble()?209:137)-((o-2)*7+i)*6}
 // v3.4: score pitch drag. Pointer Events support mouse, pen and touch.
@@ -745,7 +760,7 @@ window.addEventListener('resize',()=>{
   clearTimeout(scoreResizeTimer);
   scoreResizeTimer=setTimeout(()=>render(),180);
 });
-function setupPitchChoices(){const sel=$('editPitch');sel.innerHTML='<option value="null">休符</option>';for(let m=24;m<=84;m++){let o=document.createElement('option');o.value=m;o.textContent=label(m);sel.appendChild(o)}}
+function setupPitchChoices(){const sel=$('editPitch');sel.innerHTML='<option value="null">休符</option>';for(let m=12;m<=108;m++){let o=document.createElement('option');o.value=m;o.textContent=writtenLabel(m)+(transpose()!==0?'（実音 '+label(m)+'）':'');sel.appendChild(o)}}
 // 0-100% is the application playback level (not the device hardware volume).
 // A modest, smooth input gain replaces the former 40x gain + extreme compressor.
 // Final output uses a soft ceiling to keep peaks below digital full-scale.
@@ -1041,8 +1056,8 @@ $('playStartMeasure').addEventListener('input',updatePlayStartHint);
 $('loop').addEventListener('change',updatePlayStartHint);
 ['followNote','blinkNote','autoScroll'].forEach(id=>$(id).addEventListener('change',()=>{if(id==='followNote'){if(!$(id).checked)clearPlayingNote();else if(playingIndex>=0){const i=playingIndex;playingIndex=-1;showPlayingNote(i)}}else if(id==='blinkNote'){$('score').querySelector('.playing-note')?.classList.toggle('is-blinking',$('blinkNote').checked)}}));
 $('staffMode').onclick=()=>{$('staffInput').classList.remove('hidden');$('solInput').classList.add('hidden');$('staffMode').classList.add('active');$('solMode').classList.remove('active')};$('solMode').onclick=()=>{$('staffInput').classList.add('hidden');$('solInput').classList.remove('hidden');$('staffMode').classList.remove('active');$('solMode').classList.add('active')};
-names.forEach((name,i)=>{let b=document.createElement('button');b.textContent=name;b.onclick=()=>{const m=pitch(i,Number($('oct').value),Number($('solAcc').value));addNote(m);if($('clickPreview').checked)audition(m)};$('solKeys').appendChild(b)});
-$('entryStaff').onclick=()=>directSet('staff');$('entryPiano').onclick=()=>directSet('piano');$('acc').onchange=()=>{picker();directRefresh()};$('keySig').onchange=()=>{picker();directRefresh();render()};$('pitchDown').onclick=()=>shiftPitch(-1);$('pitchUp').onclick=()=>shiftPitch(1);$('pitchAdd').onclick=()=>{addNote(picked);if($('clickPreview').checked)audition(picked)};$('pitchPreview').onclick=()=>preview(picked);$('octDown').onclick=()=>{octaveShift=Math.max(-1,octaveShift-1);picker()};$('octUp').onclick=()=>{octaveShift=Math.min(2,octaveShift+1);picker()};$('insertBefore').onclick=()=>{insertion='before';render()};$('insertAfter').onclick=()=>{insertion='after';render()};$('appendMode').onclick=()=>{insertion='end';render()};$('rest').onclick=()=>addNote(null);$('multiAdd').onclick=()=>addSpecial('multi');$('repeatAdd').onclick=()=>addSpecial('repeat');$('tie').onchange=()=>{let e=seq[selected];if(e&&e.type==='note'){if($('tie').checked&&(seq[selected+1]?.type!=='note'||seq[selected+1]?.m!==e.m)){$('markHint').textContent='タイは次の音が同音のときだけ設定できます。';render();return}stop();snap();e.tie=$('tie').checked;render()}};$('slur').onchange=()=>{let e=seq[selected];if(e&&e.type==='note'){stop();snap();e.slur=$('slur').checked;e.slurSpan=0;render()}};
+names.forEach((name,i)=>{let b=document.createElement('button');b.textContent=name;b.onclick=()=>{const m=pitch(i,Number($('oct').value),Number($('solAcc').value));if(m<12||m>108){$('status').textContent='入力可能な音域を超えています';return}addNote(m);if($('clickPreview').checked)audition(m)};$('solKeys').appendChild(b)});
+$('entryStaff').onclick=()=>directSet('staff');$('entryPiano').onclick=()=>directSet('piano');$('acc').onchange=()=>{picker();directRefresh()};$('keySig').onchange=()=>{picker();directRefresh();render()};$('pitchDown').onclick=()=>shiftPitch(-1);$('pitchUp').onclick=()=>shiftPitch(1);$('pitchAdd').onclick=()=>{addNote(picked);if($('clickPreview').checked)audition(picked)};$('pitchPreview').onclick=()=>preview(picked);$('octDown').onclick=()=>{octaveShift=Math.max(-1,octaveShift-1);picker();pianoDirect()};$('octUp').onclick=()=>{octaveShift=Math.min(2,octaveShift+1);picker();pianoDirect()};$('insertBefore').onclick=()=>{insertion='before';render()};$('insertAfter').onclick=()=>{insertion='after';render()};$('appendMode').onclick=()=>{insertion='end';render()};$('rest').onclick=()=>addNote(null);$('multiAdd').onclick=()=>addSpecial('multi');$('repeatAdd').onclick=()=>addSpecial('repeat');$('tie').onchange=()=>{let e=seq[selected];if(e&&e.type==='note'){if($('tie').checked&&(seq[selected+1]?.type!=='note'||seq[selected+1]?.m!==e.m)){$('markHint').textContent='タイは次の音が同音のときだけ設定できます。';render();return}stop();snap();e.tie=$('tie').checked;render()}};$('slur').onchange=()=>{let e=seq[selected];if(e&&e.type==='note'){stop();snap();e.slur=$('slur').checked;e.slurSpan=0;render()}};
 // Retrospective articulation editing. Pick any old note in the score/chip list.
 $('markSlurStart').onclick=()=>{if(selected<0||seq[selected]?.type!=='note')return;slurStart=selected;$('markHint').textContent=`${selected+1}番をスラーの始点にしました。終点の音符を選んで「終点にする」を押してください。`;render()};
 $('markSlurEnd').onclick=()=>{
@@ -1196,7 +1211,7 @@ function importScoreData(data){
  $('bpm').value=Math.max(30,Math.min(240,Number(data.bpm)||100));
  if(['2','3','4','6','6/8'].includes(String(data.meter)))$('meter').value=(String(data.meter)==='6'||data.meter==='6/8')?'6/8':String(data.meter);
  if(data.keySig!=null&&Math.abs(Number(data.keySig))<=4)$('keySig').value=String(data.keySig);
- selected=-1;picker();directRefresh();render();$('status').textContent='読み込み完了';
+ selected=-1;resetEntryPitch();setupPitchChoices();picker();directRefresh();render();$('status').textContent='読み込み完了';
 }
 window.scoreV4API={exportScoreData,importScoreData,getAudioEvents:()=>repeatOrder(expand()).map(e=>({...e})),getTempoAt:tempoAt,getBeats:beats,getTimbre:()=>$('timbre').value};
 $('save').onclick=()=>{let blob=new Blob([JSON.stringify(exportScoreData(),null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='yasu-score-v41.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),2500)};
@@ -1212,14 +1227,14 @@ function online(){$('offline').textContent=navigator.onLine?'オンラインで�
 // No service worker is shipped with this ZIP; unregister stale score-scoped workers to prevent serving old app files.
 if('serviceWorker' in navigator&&location.protocol==='https:'){navigator.serviceWorker.getRegistrations().then(rs=>rs.forEach(r=>{if(r.scope.includes('/score/'))r.unregister()})).catch(()=>{});}
 try{let d=JSON.parse(localStorage.getItem('yasu-score-v6')||localStorage.getItem('yasu-score-v5')||localStorage.getItem('yasu-score-v3')||'null');if(d&&Array.isArray(d.seq)){$('clef').value=d.clef==='treble'?'treble':'bass';$('transpose').value=[0,-2,-9,-7,-14,-21,-26].includes(Number(d.transpose))?String(Number(d.transpose)):"0";seq=d.seq.filter(valid).slice(0,1200).map(normalize);repeatCfg=Object.assign(repeatCfg,d.repeatCfg||{});tempoChanges=cleanTempoChanges(d.tempoChanges);$('title').value=d.title||'新しい曲';$('bpm').value=d.bpm||100;$('meter').value=(String(d.meter)==='6'||d.meter==='6/8')?'6/8':(d.meter||'4');$('volume').value=localStorage.getItem('yasu-score-v6')?normalizedVolume(d.volume??20):legacyVolumeToPercent(d.volume??150);$('timbre').value=d.timbre||'brass';if(d.keySig!=null)$('keySig').value=String(d.keySig);if(d.guideSettings){guideSettings={finger:d.guideSettings.finger!==false,rhythm:['off','count','words'].includes(d.guideSettings.rhythm)?d.guideSettings.rhythm:'count'}}}}catch(e){}
-['clef','transpose'].forEach(id=>$(id).onchange=()=>{stop();picker();directRefresh();render()});
+['clef','transpose'].forEach(id=>$(id).onchange=()=>{stop();resetEntryPitch();setupPitchChoices();picker();directRefresh();render()});
 $('title').addEventListener('input',persist);
 // Learning-guide UI. Do not change the actual MIDI note or duration.
 $('showFingering').onchange=()=>{guideSettings.finger=$('showFingering').checked;render()};
 $('rhythmGuide').onchange=()=>{guideSettings.rhythm=$('rhythmGuide').value;render()};
 $('fingeringApply').onclick=()=>{const e=seq[selected];if(!e||e.type!=='note')return;stop();snap();e.fingeringOverride=$('fingeringOverride').value.trim().slice(0,16);render()};
 $('fingeringReset').onclick=()=>{const e=seq[selected];if(!e||e.type!=='note')return;stop();snap();e.fingeringOverride='';render()};
-$('showFingering').checked=guideSettings.finger;$('rhythmGuide').value=guideSettings.rhythm;showVolume();$('measuresPerLine').addEventListener('change',render);setupPitchChoices();showRepeatConfig();picker();directRefresh();directSet('staff');render();online();
+$('showFingering').checked=guideSettings.finger;$('rhythmGuide').value=guideSettings.rhythm;showVolume();resetEntryPitch();$('measuresPerLine').addEventListener('change',render);setupPitchChoices();showRepeatConfig();picker();directRefresh();directSet('staff');render();online();
 })();
 
 // v3.7.8: Keep input near long scores, and make post-play editing discoverable.
