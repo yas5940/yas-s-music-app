@@ -32,16 +32,19 @@ function pausePlayback(){
 const beats=()=> $('meter').value==='6/8'?3:Number($('meter').value), dur=()=>Number($('duration').value)*($('triplet').checked?2/3:1);
 const keyAcc=(i)=>{const k=Number($('keySig').value)||0;const flats=[6,2,5,1,4,0,3],sharps=[3,0,4,1,5,2,6];return k<0&&flats.slice(0,-k).includes(i)?-1:k>0&&sharps.slice(0,k).includes(i)?1:0};
 const DYNAMICS={ppp:.20,pp:.30,p:.43,mp:.58,mf:.75,f:.86,ff:.94,fff:1};
-function spelling(m,e){
+function spellingOptions(m){
  const w=written(m), candidates=[];
  for(let o=Math.floor(w/12)-2;o<=Math.floor(w/12);o++)for(let i=0;i<7;i++){
   const base=12*(o+1)+semis[i],a=w-base;if(Math.abs(a)>1)continue;
-  if(e?.base===base)return {base,i,o,a};
   const score=(a===keyAcc(i)?0:3)+(a===0?0:1)+(a!==0&&Math.sign(a)!== (Number($('keySig').value)<0?-1:1)?1:0);
   candidates.push({base,i,o,a,score});
  }
- return candidates.sort((a,b)=>a.score-b.score)[0];
+ return candidates.sort((a,b)=>a.score-b.score);
 }
+function spelling(m,e){const options=spellingOptions(m);return options.find(q=>q.base===e?.base)||options[0]}
+function spellingLabel(q){return ['C','D','E','F','G','A','B'][q.i]+(q.a===1?'♯':q.a===-1?'♭':'')+q.o}
+function pianoSpelling(m){const options=spellingOptions(m),mode=$('pianoSpelling').value;return options.find(q=>q.a===(mode==='sharp'?1:mode==='flat'?-1:9))&& !options.some(q=>q.a===0)?options.find(q=>q.a===(mode==='sharp'?1:-1)):options[0]}
+
 function entryIndex(){return insertion==='before'&&selected>=0?selected:insertion==='after'&&selected>=0?selected+1:seq.length}
 function previousAcc(base,i,at){let t=0,a=keyAcc(i),target=Math.floor((seq.slice(0,at).reduce((n,e)=>n+e.d,0)+1e-7)/beats());for(let j=0;j<at;j++){const e=seq[j];if(Math.floor((t+1e-7)/beats())===target&&e.type==='note'){const q=spelling(e.m,e);if(q.base===base)a=q.a}t+=e.d}return a}
 const effectiveAcc=(i,raw,oct)=>Number(raw)===99?0:Number(raw)!==0?Number(raw):previousAcc(12*(oct+1)+semis[i],i,entryIndex());
@@ -318,16 +321,16 @@ function pianoDirect(){
   const W=whites.length*whiteW;
   let out=`<svg viewBox="0 0 ${W} ${H}" role="group" aria-label="タップで音符を入力するピアノ鍵盤"><rect width="${W}" height="${H}" fill="#f2f6f8" pointer-events="none"/>`;
   whites.forEach((m,i)=>{const x=i*whiteW;out+=`<rect data-key="${m+transpose()}" role="button" aria-label="${label(m)} を追加" x="${x+1}" y="1" width="${whiteW-2}" height="${H-3}" rx="3" fill="#fff" stroke="#849ca9"/><text x="${x+whiteW/2}" y="${H-12}" text-anchor="middle" font-size="10" fill="#2a5063" pointer-events="none">${m%12===0?label(m):pcn[m%12]}</text>`});
-  whites.forEach((m,i)=>{const n=m+1;if(n<=high&&[1,3,6,8,10].includes(n%12)){const x=(i+1)*whiteW-11;out+=`<rect data-key="${n+transpose()}" role="button" aria-label="${label(n)} を追加" x="${x}" y="1" width="22" height="88" rx="3" fill="#263c4c" stroke="#172a36"/><text x="${x+11}" y="76" text-anchor="middle" font-size="9" fill="white" pointer-events="none">${pcn[n%12]}</text>`}});
+  whites.forEach((m,i)=>{const n=m+1;if(n<=high&&[1,3,6,8,10].includes(n%12)){const x=(i+1)*whiteW-11;out+=`<rect data-key="${n+transpose()}" role="button" aria-label="${spellingLabel(pianoSpelling(n+transpose()))} を追加" x="${x}" y="1" width="22" height="88" rx="3" fill="#263c4c" stroke="#172a36"/><text x="${x+11}" y="76" text-anchor="middle" font-size="9" fill="white" pointer-events="none">${spellingLabel(pianoSpelling(n+transpose())).replace(/\d+$/," ").trim()}</text>`}});
   out+='</svg>';$('directPiano').innerHTML=out;
   const svg=$('directPiano').querySelector('svg');
   bindDirectInput(svg,ev=>{
     const el=ev.target.closest&&ev.target.closest('[data-key]');
-    entryBase=null;return el?Number(el.dataset.key):null;
+    if(!el){entryBase=null;return null}const m=Number(el.dataset.key);entryBase=pianoSpelling(m).base;return m;
   });
   if(directMode==='piano')$('clickHelp').textContent=keyboardHelp();
 }
-function clickInsert(m){picked=m;addNote(m,entryBase);entryBase=null;pickUI();if($('clickPreview').checked)audition(m);$('clickHelp').textContent='追加：'+writtenLabel(m)+'（実音 '+label(m)+'） / '+round(dur())+'拍（挿入位置は③で指定できます）'}
+function clickInsert(m){picked=m;const shown=spellingLabel(spelling(m,{base:entryBase}));addNote(m,entryBase);entryBase=null;pickUI();if($('clickPreview').checked)audition(m);$('clickHelp').textContent='追加：'+shown+'（実音 '+label(m)+'） / '+round(dur())+'拍（挿入位置は③で指定できます）'}
 function directRefresh(){staffDirect();pianoDirect()}
 function directSet(mode){directMode=mode;$('directStaff').classList.toggle('hidden',mode!=='staff');$('directPiano').classList.toggle('hidden',mode!=='piano');$('entryStaff').classList.toggle('active',mode==='staff');$('entryPiano').classList.toggle('active',mode==='piano');$('clickHelp').textContent=mode==='staff'?'五線譜の線・間をクリックして音符を追加します。':keyboardHelp()}
 function shiftPitch(delta){let w=written(picked),oct=Math.floor(w/12)-1,pc=((w%12)+12)%12,ix=[0,0,1,2,2,3,3,4,5,5,6,6][pc],diat=oct*7+ix+delta,o=Math.floor(diat/7),i=((diat%7)+7)%7;picked=Math.max(12,Math.min(108,pitch(i,o,Number($('acc').value))));pickUI()}
@@ -399,7 +402,7 @@ function installScoreDrag(){
     });
   });
 }
-function desc(e){if(e.type==='multi')return `${e.count}小節休み`;if(e.type==='repeat')return '前小節を反復';return `${label(e.m)} ${round(e.d)}拍${e.tie?' タイ':''}${e.slur?' スラー'+(e.slurSpan>1?'（'+(e.slurSpan+1)+'音）':''):''}${e.triplet?' 3連符':''}`}
+function desc(e){if(e.type==='multi')return `${e.count}小節休み`;if(e.type==='repeat')return '前小節を反復';return `${e.m==null?label(e.m):spellingLabel(spelling(e.m,e))} ${round(e.d)}拍${e.tie?' タイ':''}${e.slur?' スラー'+(e.slurSpan>1?'（'+(e.slurSpan+1)+'音）':''):''}${e.triplet?' 3連符':''}`}
 function render(){
   const marks=notationMarks();const n=seq.length,meter=$('meter').value,k=Number($('keySig').value)||0;
   const measureBeats=beats(),available=Math.max(320,Math.min(1060,$('score').clientWidth||680));
@@ -546,7 +549,7 @@ function render(){
           if([3,1.5,.75,.375].some(d=>Math.abs(e.d-d)<.0001))
             s+=`<circle cx="${nx+18}" cy="${y}" r="2.4" fill="#233b49"/>`;
 
-          s+=`<text x="${nx}" y="${off+nameY}" font-size="10" text-anchor="middle">${esc(writtenLabel(e.m))}</text>`;
+          s+=`<text x="${nx}" y="${off+nameY}" font-size="10" text-anchor="middle">${esc(spellingLabel(spelling(e.m,e)))}</text>`;
         }
         // Optional beginner guides are positioned below the staff, above the note name.
         if((e.type==='note'||e.type==='rest')&&guideSettings.rhythm!=='off'){
@@ -753,7 +756,7 @@ function render(){
   $('tie').checked=!!(e&&e.tie);
   $('tie').disabled=!(e&&e.type==='note');
   $('slur').checked=!!(e&&e.slur);$('slur').disabled=!(e&&e.type==='note');
-  if(e?.type==='note'){$('beamEdit').value=e.beam||'auto';$('dynamicEdit').value=e.dynamic||'';$('accEdit').value=String(spelling(e.m,e).a);}
+  if(e?.type==='note'){$('beamEdit').value=e.beam||'auto';$('dynamicEdit').value=e.dynamic||'';$('accEdit').value=String(spelling(e.m,e).a);const opts=spellingOptions(e.m);$('enharmonic').innerHTML='';for(const q of opts){const o=document.createElement('option');o.value=q.base;o.textContent=spellingLabel(q);$('enharmonic').appendChild(o)}$('enharmonic').value=String(spelling(e.m,e).base);}
   $('fingeringOverride').value=e?.type==='note'?(e.fingeringOverride||''):'';
   $('fingeringOverride').disabled=!(e?.type==='note');$('fingeringApply').disabled=!(e?.type==='note');
   $('restBridgeHint').textContent=e?.type==='rest'&&e.d<=.75?
@@ -1215,6 +1218,8 @@ let rampStart=-1;
 $('rampStart').onclick=()=>{if(seq[selected]?.type!=='note')return;rampStart=selected;$('rampHint').textContent='開始：'+(selected+1)+'番。終了音を選択してください'};
 $('rampEnd').onclick=()=>{if(rampStart<0||selected<=rampStart||seq[selected]?.type!=='note')return;stop();snap();seq[rampStart].ramp=$('rampKind').value;seq[rampStart].rampSpan=selected-rampStart;rampStart=-1;render();$('rampHint').textContent='強弱変化を設定しました'};
 $('rampClear').onclick=()=>{if(!seq[selected])return;stop();snap();seq[selected].ramp='';seq[selected].rampSpan=0;rampStart=-1;render()};
+$('pianoSpelling').onchange=()=>{pianoDirect();try{localStorage.setItem('yasu-piano-spelling',$('pianoSpelling').value)}catch(e){}};try{const v=localStorage.getItem('yasu-piano-spelling');if(['auto','sharp','flat'].includes(v))$('pianoSpelling').value=v}catch(e){}
+$('enharmonicApply').onclick=()=>{const e=seq[selected];if(e?.type!=='note')return;const base=Number($('enharmonic').value);if(!spellingOptions(e.m).some(q=>q.base===base))return;stop();snap();e.base=base;render()};
 $('accApply').onclick=()=>{const e=seq[selected];if(e?.type!=='note')return;const q=spelling(e.m,e),a=Number($('accEdit').value),m=q.base+a+transpose();if(m<12||m>108)return;stop();snap();e.base=q.base;e.m=m;render()};
 $('dynamicApply').onclick=()=>{
   const e=seq[selected];if(!e||e.type!=='note'){ $('dynamicHint').textContent='先に③の音符を選んでね。';return;}

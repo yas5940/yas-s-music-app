@@ -36,7 +36,7 @@ function wavBytes(buffer){
  for(let i=0;i<samples.length;i++){const v=Math.max(-1,Math.min(1,samples[i]));view.setInt16(p,v<0?v*32768:v*32767,true);p+=2}
  return new Blob([bytes],{type:'audio/wav'});
 }
-async function wav(){
+async function renderAudio(){
  const events=api().getAudioEvents();if(!events.length)throw Error('先に音符を入力してください');
  const timed=[];let t=0;
  for(const e of events){const d=e.d*60/api().getTempoAt(e._measure||1);timed.push({e,t,d});t+=d}
@@ -61,9 +61,16 @@ async function wav(){
    osc.connect(gain);gain.connect(compressor);osc.start(start);osc.stop(end+.005);
  }
  $('status').textContent='WAVを書き出し中…（数秒かかることがあります）';
- const rendered=await ctx.startRendering();download(wavBytes(rendered),filename('wav'));
+ return await ctx.startRendering();
+}
+async function wav(){const rendered=await renderAudio();download(wavBytes(rendered),filename('wav'));
  $('status').textContent='WAVを書き出しました。音色はアプリの再生音に近づけた簡易合成です。';
 }
+let mp3File=null,encoderPromise=null;
+function loadEncoder(){if(window.lamejs?.Mp3Encoder)return Promise.resolve(window.lamejs);if(!encoderPromise)encoderPromise=new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js';script.onload=()=>window.lamejs?.Mp3Encoder?resolve(window.lamejs):reject(Error('MP3エンコーダーを初期化できません'));script.onerror=()=>reject(Error('MP3変換ライブラリを取得できません。ネット接続を確認してください'));document.head.append(script)}).catch(e=>{encoderPromise=null;throw e});return encoderPromise}
+async function mp3(){const lib=await loadEncoder(),buffer=await renderAudio(),samples=buffer.getChannelData(0),encoder=new lib.Mp3Encoder(1,buffer.sampleRate,128),chunks=[];for(let i=0;i<samples.length;i+=1152){const part=new Int16Array(Math.min(1152,samples.length-i));for(let j=0;j<part.length;j++){const v=Math.max(-1,Math.min(1,samples[i+j]));part[j]=v<0?v*32768:v*32767}const bytes=encoder.encodeBuffer(part);if(bytes.length)chunks.push(new Uint8Array(bytes));if(i%(1152*100)===0)await new Promise(r=>setTimeout(r,0))}const tail=encoder.flush();if(tail.length)chunks.push(new Uint8Array(tail));mp3File=new File(chunks,filename('mp3'),{type:'audio/mpeg'});$('shareMp3').hidden=false;download(mp3File,mp3File.name);$('status').textContent='MP3作成完了。「MP3を共有」から送信できます'}
+$('exportMp3').onclick=async()=>{const b=$('exportMp3');b.disabled=true;mp3File=null;$('shareMp3').hidden=true;try{$('status').textContent='MP3変換準備中…';await mp3()}catch(e){$('status').textContent='MP3作成失敗：'+e.message}finally{b.disabled=false}};
+$('shareMp3').onclick=async()=>{if(!mp3File)return;try{if(navigator.canShare?.({files:[mp3File]})&&navigator.share)await navigator.share({files:[mp3File]});else download(mp3File,mp3File.name)}catch(e){if(e.name!=='AbortError')$('status').textContent='共有できません。保存したMP3をファイルアプリから共有してください'}};
 $('exportMidi').onclick=()=>{try{midi()}catch(e){$('status').textContent='MIDI保存失敗：'+e.message}};
 $('exportWav').onclick=async()=>{const b=$('exportWav');b.disabled=true;try{await wav()}catch(e){$('status').textContent='WAV保存失敗：'+e.message}finally{b.disabled=false}};
 })();
