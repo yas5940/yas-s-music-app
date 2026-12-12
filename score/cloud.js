@@ -3,6 +3,7 @@
 (()=>{'use strict';
 const $=id=>document.getElementById(id);
 const storeKey='yasu-score-cloud-v4-settings';
+let currentId='',currentName='',baseline='',expires=0;
 let token='',tokenClient=null,folderId='',folderName='',gisReady=null,pickerReady=null;
 const status=t=>{$('cloudStatus').textContent=t};
 const safeName=t=>String(t||'楽譜').replace(/[\\/:*?"<>|\x00-\x1f]/g,'_').slice(0,70);
@@ -52,21 +53,21 @@ function requestToken(interactive=true){
    }
    tokenClient.callback=(response)=>{
      if(response.error)return reject(Error('ログインに失敗：'+response.error));
-     token=response.access_token;status('Googleにログインしました。保存先フォルダを選択してください。');resolve(token);
+     token=response.access_token;expires=Date.now()+Number(response.expires_in||3600)*1000-60000;status('Googleにログインしました。保存先フォルダを選択してください。');resolve(token);
    };
    tokenClient.error_callback=()=>reject(Error('ログインが中断されました。ポップアップ設定を確認してください'));
-   tokenClient.requestAccessToken({prompt:interactive?'consent':''});
+   tokenClient.requestAccessToken({prompt:interactive?'select_account':''});
   }catch(e){reject(e)}
  });
 }
-async function authorized(){if(!token)await requestToken();return token}
+async function authorized(){if(!token||Date.now()>=expires)await requestToken(false);return token}
 async function drive(path,options={}){
  await authorized();
  const req=()=>fetch('https://www.googleapis.com/'+(path.startsWith('upload/')?path:'drive/v3/'+path),{
   ...options,headers:{Authorization:'Bearer '+token,...(options.headers||{})}
  });
  let r=await req();
- if(r.status===401){token='';await requestToken();r=await req()}
+ if(r.status===401){token='';await requestToken(false);r=await req()}
  if(!r.ok){let body='';try{body=(await r.json()).error?.message||''}catch(e){}
    throw Error('Google Drive API '+r.status+(body?'：'+body:''));}
  return r;
@@ -101,11 +102,19 @@ async function refresh(){
  files.forEach(f=>{const o=document.createElement('option');o.value=f.id;o.textContent=f.name+'（'+new Date(f.modifiedTime).toLocaleString('ja-JP')+'）';select.append(o)});
  status(files.length+'件の楽譜を表示しました。※このアプリにアクセス権があるファイルのみ表示します。');
 }
+function setCurrent(id,name){currentId=id;currentName=name;baseline=JSON.stringify(window.scoreV4API.exportScoreData());$('cloudCurrent').textContent=id?'保存先ファイル：'+name:'未関連付け';$('cloudOverwrite').disabled=!id;}
+async function overwrite(){
+ if(!currentId)throw Error('先にドライブから読み込むか新規保存してください');
+ if(!confirm('「'+currentName+'」を上書きしますか？'))return;
+ const data=window.scoreV4API.exportScoreData(),id=currentId;
+ const r=await drive('upload/drive/v3/files/'+encodeURIComponent(id)+'?uploadType=media&fields=id,name',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+ const saved=await r.json();setCurrent(saved.id,saved.name);status('☁️ 上書き完了：'+saved.name);
+}
 async function save(){
  if(!folderId)throw Error('先に保存先フォルダを選んでください');
  if(!confirm('現在の楽譜をGoogleドライブに新しいファイルとして保存しますか？'))return;
  const data=window.scoreV4API.exportScoreData();
- const name=safeName(data.title)+'_'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';
+ const entered=prompt('保存するファイル名',safeName(data.title));if(entered===null)return;const name=safeName(entered.replace(/\.json$/i,''))+'.json';
  const metadata={name,mimeType:'application/json',parents:[folderId]};
  const boundary='yasu-score-v4-boundary-'+Date.now();
  const json=JSON.stringify(data,null,2);
@@ -119,14 +128,14 @@ async function save(){
  const r=await drive('upload/drive/v3/files?uploadType=multipart&fields=id,name',{
    method:'POST',headers:{'Content-Type':'multipart/related; boundary='+boundary},body
  });
- const saved=await r.json();status('保存完了：'+saved.name);await refresh();status('☁️ 保存完了：'+saved.name);
+ const saved=await r.json();setCurrent(saved.id,saved.name);status('保存完了：'+saved.name);await refresh();status('☁️ 保存完了：'+saved.name);
 }
 async function load(){
  const id=$('cloudFiles').value;if(!id)throw Error('読み込む楽譜を選択してください');
  if(!confirm('現在の編集中の楽譜を置き換えます。先にJSONでバックアップしましたか？'))return;
  const r=await drive('files/'+encodeURIComponent(id)+'?alt=media');
  const data=await r.json();window.scoreV4API.importScoreData(data);
- status('☁️ 読み込み完了：'+$('title').value);
+ setCurrent(id,$('cloudFiles').selectedOptions[0]?.textContent||$('title').value);status('☁️ 読み込み完了：'+$('title').value);
 }
 function bind(id,fn){$(id).onclick=async()=>{try{status('処理中…');await fn()}catch(e){status('⚠️ '+e.message)}}}
 restoreSettings();
@@ -136,9 +145,11 @@ $('cloudClientId').addEventListener('change',()=>{token='';tokenClient=null;save
 $('cloudApiKey').addEventListener('change',saveSettings);
 bind('cloudConnect',async()=>{await requestToken(true);saveSettings()});
 bind('cloudFolder',pickerFolder);
+setCurrent('','');bind('cloudOverwrite',overwrite);
+for(const id of ['clear','demo','file'])$(id).addEventListener(id==='file'?'change':'click',()=>setCurrent('',''));
 bind('cloudSave',save);bind('cloudRefresh',refresh);bind('cloudLoad',load);
 bind('cloudDisconnect',async()=>{
  if(token&&window.google?.accounts?.oauth2)google.accounts.oauth2.revoke(token,()=>{});
- token='';tokenClient=null;status('ログアウトしました。保存先設定は端末に残っています。');
+ token='';tokenClient=null;setCurrent('','');status('ログアウトしました。保存先設定は端末に残っています。');
 });
 })();
