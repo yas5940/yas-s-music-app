@@ -45,6 +45,8 @@ async function renderAudio(){
  if(!Offline)throw Error('このブラウザではWAV音声合成が利用できません');
  const ctx=new Offline(1,Math.ceil((t+.4)*rate),rate);
  const compressor=ctx.createDynamicsCompressor();compressor.threshold.value=-14;compressor.ratio.value=12;compressor.connect(ctx.destination);
+ const name=api().getTimbre();const sampled=await window.scoreSamples.prepare(ctx,name);
+ const sampleMaster=ctx.createGain();sampleMaster.gain.value=2.8*Math.pow(Number($('volume').value)/100,1.2);sampleMaster.connect(compressor);
  const preset={tuba:[.85,.43,.2,.09],trumpet:[.8,.65,.36,.18],cornet:[.85,.51,.25,.1],altohorn:[.85,.43,.2,.09],frenchhorn:[.9,.4,.17,.06],brass:[.85,.43,.2,.09],sine:[1]};
  const harm=preset[api().getTimbre()]||preset.brass;
  const real=new Float32Array(harm.length+1),imag=new Float32Array(harm.length+1);harm.forEach((v,i)=>imag[i+1]=v);
@@ -53,6 +55,7 @@ async function renderAudio(){
  const level=.18*Math.min(1.5,Math.max(0,vol*2));
  for(const {e,t:start,d} of timed){
    if(e.type!=='note'||!Number.isInteger(e.m))continue;
+   if(sampled&&window.scoreSamples.play(ctx,sampleMaster,name,e.m,start,Math.max(.025,d*.92),e._level??.75,e._endLevel??e._level??.75))continue;
    const osc=ctx.createOscillator(),gain=ctx.createGain();osc.frequency.value=440*Math.pow(2,(e.m-69)/12);
    osc.setPeriodicWave(wave);
    const attack=Math.min(.04,d*.25),end=start+Math.max(.03,d*.92);
@@ -64,7 +67,7 @@ async function renderAudio(){
  return await ctx.startRendering();
 }
 async function wav(){const rendered=await renderAudio();download(wavBytes(rendered),filename('wav'));
- $('status').textContent='WAVを書き出しました。音色はアプリの再生音に近づけた簡易合成です。';
+ $('status').textContent='WAVを書き出しました。選択音源を使用（読み込み失敗時は合成音）。';
 }
 let mp3File=null,encoderPromise=null;
 function loadEncoder(){if(window.lamejs?.Mp3Encoder)return Promise.resolve(window.lamejs);if(!encoderPromise)encoderPromise=new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js';script.onload=()=>window.lamejs?.Mp3Encoder?resolve(window.lamejs):reject(Error('MP3エンコーダーを初期化できません'));script.onerror=()=>reject(Error('MP3変換ライブラリを取得できません。ネット接続を確認してください'));document.head.append(script)}).catch(e=>{encoderPromise=null;throw e});return encoderPromise}

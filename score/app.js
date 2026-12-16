@@ -840,7 +840,7 @@ function initAudio(){
     limiter.connect(audio.destination);
   }
   setAppVolume();
-  return audio.resume();
+  return audio.resume().then(async()=>{const name=$('timbre').value;const ready=await window.scoreSamples.prepare(audio,name);$('sampleStatus').textContent=ready?'録音系音源：準備完了':window.scoreSamples.has(name)?'音源を読み込めないため従来の合成音を使用':'従来の合成音';});
 }
 // Harmonic and envelope presets for synthetic brass timbres (concert-pitch playback).
 const BRASS_PRESETS={
@@ -857,6 +857,7 @@ const BRASS_WAVES={};
 function tone(m,t,len,volume=1,endVolume=volume){
  if(m===null||len<=0)return;
  const name=$('timbre').value;
+ const sampled=window.scoreSamples.play(audio,master,name,m,t,len,volume,endVolume);if(sampled){nodes.push(sampled);return}
  const preset=BRASS_PRESETS[name];
  const hz=440*Math.pow(2,(m-69)/12);
  const osc=audio.createOscillator(),gain=audio.createGain(),filter=audio.createBiquadFilter();
@@ -1233,7 +1234,7 @@ $('dynamicApply').onclick=()=>{
   stop();snap();e.dynamic=$('dynamicEdit').value;render();
   $('dynamicHint').textContent=e.dynamic?`${selected+1}番に ${e.dynamic} を表示しました。`:'強弱記号を解除しました。';
 };
-function exportScoreData(){return {version:4.3,clef:$('clef').value,transpose:$('transpose').value,guideSettings:{...guideSettings},timbre:$('timbre').value,title:$('title').value,bpm:Number($('bpm').value),meter:$('meter').value,keySig:$('keySig').value,repeatCfg,tempoChanges,events:seq.map(e=>({...e}))}}
+function exportScoreData(){return {version:4.4,clef:$('clef').value,transpose:$('transpose').value,guideSettings:{...guideSettings},timbre:$('timbre').value,title:$('title').value,bpm:Number($('bpm').value),meter:$('meter').value,keySig:$('keySig').value,repeatCfg,tempoChanges,events:seq.map(e=>({...e}))}}
 function importScoreData(data){
  const events=data?.events||data?.seq;
  if(!Array.isArray(events)||events.length>1200||!events.every(valid))throw Error('楽譜データが不正です');
