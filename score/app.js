@@ -569,48 +569,7 @@ function render(){
       s+=`<line x1="${x}" x2="${x}" y1="${off+62}" y2="${off+110}" stroke="#536671"/>`;
     });
   });
-  // Ties and slurs connect actual note positions, not a decorative fixed-length arc.
-  for(let i=0;i<n-1;i++){
-    const e=seq[i],next=seq[i+1];
-    if(e.type!=='note'||next.type!=='note'||!xy[i]||!xy[i+1])continue;
-    if(e.tie&&e.m===next.m){
-      if(rowId[i]===rowId[i+1]){
-        const x1=xy[i]+7,x2=xy[i+1]-7,y=ys[i]+8;
-        s+=`<path d="M ${x1} ${y} Q ${(x1+x2)/2} ${y+21} ${x2} ${y}" stroke="#176a88" stroke-width="2.5" fill="none"/>`;
-      }else{
-        const y1=ys[i]+8,y2=ys[i+1]+8;
-        s+=`<path d="M ${xy[i]+7} ${y1} Q ${xy[i]+24} ${y1+15} ${available-9} ${y1}" stroke="#176a88" stroke-width="2.3" fill="none"/>`;
-        s+=`<path d="M 9 ${y2} Q ${xy[i+1]-10} ${y2+15} ${xy[i+1]-7} ${y2}" stroke="#176a88" stroke-width="2.3" fill="none"/>`;
-      }
-    }
-    if(e.slur && !(e.slurSpan>1)){
-      if(rowId[i]===rowId[i+1]){
-        const x1=xy[i]+7,x2=xy[i+1]-7,y=Math.max(ys[i],ys[i+1])+17;
-        s+=`<path d="M ${x1} ${ys[i]+12} Q ${(x1+x2)/2} ${y+22} ${x2} ${ys[i+1]+12}" stroke="#9a4a9f" stroke-width="2" fill="none"/>`;
-      }else{
-        s+=`<path d="M ${xy[i]+7} ${ys[i]+12} Q ${xy[i]+30} ${ys[i]+38} ${available-9} ${ys[i]+12}" stroke="#9a4a9f" stroke-width="2" fill="none"/>`;
-        s+=`<path d="M 9 ${ys[i+1]+12} Q ${xy[i+1]-20} ${ys[i+1]+38} ${xy[i+1]-7} ${ys[i+1]+12}" stroke="#9a4a9f" stroke-width="2" fill="none"/>`;
-      }
-    }
-  }
-  // Multi-note slurs: draw one curve from the chosen start to end,
-  // split gracefully across staff rows. All intermediate notes are included.
-  for(let i=0;i<n;i++){
-    const e=seq[i];if(!e||e.type!=='note'||!e.slur||!(e.slurSpan>1))continue;
-    const end=Math.min(n-1,i+e.slurSpan);
-    if(!xy[i]||!xy[end]||seq.slice(i,end+1).some(q=>q.type!=='note'))continue;
-    for(let r=rowId[i];r<=rowId[end];r++){
-      const first=r===rowId[i]?i:seq.findIndex((q,k)=>k>i&&k<=end&&rowId[k]===r);
-      let last=end;
-      if(r!==rowId[end]){last=end;while(last>i&&rowId[last]!==r)last--}
-      if(first<0||last<first||!xy[first]||!xy[last])continue;
-      const startX=r===rowId[i]?xy[first]+7:9;
-      const endX=r===rowId[end]?xy[last]-7:available-9;
-      const startY=ys[first]+13,endY=ys[last]+13;
-      const middleY=Math.max(...Array.from({length:last-first+1},(_,j)=>ys[first+j]).filter(Number.isFinite))+39;
-      s+=`<path d="M ${startX} ${startY} Q ${(startX+endX)/2} ${middleY} ${endX} ${endY}" stroke="#9a4a9f" stroke-width="2.6" fill="none"/>`;
-    }
-  }
+  const stemDirections=[];
   // Render all non-overlapping repeat sections and up to four numbered endings.
   const repeatSections=normalizedRepeatSections(repeatCfg);
   if(repeatSections.length){
@@ -662,7 +621,7 @@ function render(){
     if(!notes.length)return;
     const middle=notes.reduce((sum,i)=>sum+noteY(seq[i].m,seq[i]),0)/notes.length;
     // Low notes use up-stems, high notes use down-stems.
-    const down=stemDown(middle);
+    const down=stemDown(middle); for(const i of notes)stemDirections[i]=down;
     const sx=i=>xy[i]+(down?-8:8);
     const ink='#233b49';
     const isSixteenth=i=>is16(seq[i]);
@@ -737,6 +696,33 @@ function render(){
     }
     beamEnd(group);i=j;
   }
+  // Use actual beam directions, even when a beam reverses a stem.
+  const pointsDown=i=>stemDirections[i]??stemDown(noteY(seq[i].m,seq[i]));
+  function curve(i,end,tie){
+    if(!xy[i]||!xy[end]||seq.slice(i,end+1).some(e=>e.type!=='note'))return;
+    const side=pointsDown(i)?-1:1;
+    let first=i;
+    while(first<=end){
+      let last=first;
+      while(last<end&&rowId[last+1]===rowId[first])last++;
+      const x1=first===i?xy[first]+5:left;
+      const x2=last===end?xy[last]-5:available-9;
+      const pad=(tie?9:11)+(!tie&&seq[i].tie?10:0);
+      const y=k=>ys[k]+side*pad;
+      const y1=y(first),y2=y(last);
+      let h=Math.min(tie?20:32,Math.max(11,(x2-x1)*.38));
+      for(let k=first+1;k<last;k++){
+        const t=(xy[k]-x1)/(x2-x1);
+        h=Math.max(h,side*(y(k)-y1-(y2-y1)*t)/(2*t*(1-t)));
+      }
+      s+=`<path pointer-events="none" class="${tie?'tie':'slur'}" d="M ${x1} ${y1} Q ${(x1+x2)/2} ${(y1+y2)/2+side*h} ${x2} ${y2}" stroke="${tie?'#176a88':'#9a4a9f'}" stroke-width="2.2" stroke-linecap="round" fill="none"/>`;
+      first=last+1;
+    }
+  }
+  for(let i=0;i<n-1;i++){
+    if(seq[i].tie&&seq[i].m===seq[i+1].m)curve(i,i+1,true);
+    if(seq[i].slur)curve(i,Math.min(n-1,i+(seq[i].slurSpan||1)),false);
+  }
   s+='</svg>';
   $('score').innerHTML=s;
   const selectedRegion=$('score').querySelector('[data-index="'+selected+'"]');
@@ -750,6 +736,40 @@ function render(){
     b.onclick=()=>{stop();selected=i;render();$('markHint').textContent=`✅ ${i+1}番の音符を選択しました。タイ・スラーを設定できます。`;updatePlayStartHint()};
     $('chips').appendChild(b);
   });
+  const box=$('barCheck');
+  const checkUnit=meter==='6/8'?2:1;
+  const beatText=q=>round(q*checkUnit)+(checkUnit===2?'個分（8分音符）':'拍');
+  const bar=Math.floor((elapsed+1e-7)/measureBeats);
+  const usedBeats=Math.max(0,elapsed-bar*measureBeats);
+  box.textContent=`末尾の入力位置　${bar+1}小節目　残り${beatText(measureBeats-usedBeats)}`;
+  const issues=[];
+  seq.forEach((e,i)=>{
+    const pos=Math.max(0,starts[i]-measureFor[i]*measureBeats);
+    const excess=pos+e.d-measureBeats;
+    if(selected===i){
+      const line=document.createElement('div');
+      line.textContent=`選択中　${measureFor[i]+1}小節目の先頭から${beatText(pos)}後　長さ ${beatText(e.d)}`;
+      box.append(line);
+    }
+    const special=e.type==='multi'||e.type==='repeat';
+    if(special?pos>1e-7:excess>1e-7){
+      issues.push({i,label:`${measureFor[i]+1}小節目・${i+1}番　${special?'小節途中から開始':beatText(excess)+'が次の小節へ'}`});
+    }
+  });
+  if(issues.length){
+    const line=document.createElement('div');
+    line.style.color='#8b4100';
+    line.textContent='小節線をまたぐ箇所など '+issues.length+'件。先頭から順に元譜と照合してください。押すと選択できます。';
+    box.append(line);
+    const list=document.createElement('div');
+    list.style.cssText='max-height:128px;overflow:auto';
+    for(const {i,label} of issues){
+      const btn=document.createElement('button');btn.type='button';btn.textContent=label;
+      btn.onclick=()=>{ $('chips').children[i].click(); $('score').querySelector('[data-index="'+i+'"]')?.scrollIntoView({block:'center'}); };
+      list.append(btn);
+    }
+    box.append(list);
+  }
   $('count').textContent=`（${n}項目・約${total}小節・${rows.length}段）`;
   $('from').max=total;$('to').max=total;$('playStartMeasure').max=total;
   if(Number($('to').value)>total||Number($('to').value)<1)$('to').value=total;
